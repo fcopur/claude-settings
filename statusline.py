@@ -30,12 +30,16 @@ RATE_LIMITS = (
 # drifts when pricing changes - an unlisted model just hides the per-turn figure.
 # Sonnet 5 carries introductory pricing of $2/$10 through 2026-08-31.
 MODEL_RATES = {
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-opus-5": (5.00, 25.00),
     "claude-fable-5": (10.00, 50.00),
     "claude-sonnet-5": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
 }
-CACHE_READ_RATE = 0.1   # cache reads bill at ~0.1x the input rate
+CACHE_READ_RATE = 0.1   # cache reads bill at 0.1x the input rate, except:
+CACHE_READ_RATE_OVERRIDES = {
+    "claude-opus-5-6": 0.05,
+}
 CACHE_WRITE_RATE = 2.0  # 1-hour TTL, which is what Claude Code sessions use.
                         # The 5-minute TTL bills writes at 1.25x instead.
 
@@ -149,9 +153,10 @@ def turn_cost(model_id, usage):
     if not rates or not isinstance(usage, dict):
         return None
     per_input, per_output = (rate / 1_000_000 for rate in rates)
+    cache_read_rate = CACHE_READ_RATE_OVERRIDES.get(model_id, CACHE_READ_RATE)
     return (
         (usage.get("input_tokens") or 0) * per_input
-        + (usage.get("cache_read_input_tokens") or 0) * per_input * CACHE_READ_RATE
+        + (usage.get("cache_read_input_tokens") or 0) * per_input * cache_read_rate
         + (usage.get("cache_creation_input_tokens") or 0) * per_input * CACHE_WRITE_RATE
         + (usage.get("output_tokens") or 0) * per_output
     )
@@ -195,16 +200,18 @@ def main():
 
     # total_input_tokens is already the full size of the last request's context;
     # output tokens are folded into the next request, so adding them double-counts.
-    used_tok = ctx.get("total_input_tokens")
-    window = ctx.get("context_window_size")
-    tok_str = f"{fmt_tokens(used_tok)}/{fmt_tokens(window)}" if window else "?"
+    tok_str = fmt_tokens(ctx.get("total_input_tokens"))
 
+    # used_percentage is relative to the auto-compact window (Claude Code 2.1.336+),
+    # not context_window_size, so the full window is deliberately not shown: next
+    # to this percentage it would not add up.
     used_pct = ctx.get("used_percentage")
     if is_number(used_pct):
         pct_str, color = f"{used_pct:.0f}%", pct_color(used_pct)
+        label = f"{DIM} to compact{RESET}"
     else:
-        pct_str, color = "?%", DIM
-    parts.append(f"{DIM}ctx{RESET} {tok_str} {color}{pct_str}{RESET}")
+        pct_str, color, label = "?%", DIM, ""
+    parts.append(f"{DIM}ctx{RESET} {tok_str} {color}{pct_str}{RESET}{label}")
 
     limits = data.get("rate_limits") or {}
     for label, key, with_countdown in RATE_LIMITS:

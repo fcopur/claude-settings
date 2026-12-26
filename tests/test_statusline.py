@@ -95,6 +95,10 @@ check("opus 5 matches hand-computed value", round(sl.turn_cost("claude-opus-5", 
 show("renders as", sl.fmt_money(sl.turn_cost("claude-opus-5", USAGE)))
 check("cache writes use the 1h TTL rate", sl.CACHE_WRITE_RATE, 2.0)
 check("cache reads bill at 0.1x", sl.CACHE_READ_RATE, 0.1)
+check("opus 5.6 cache reads bill at 0.05x",
+      round(sl.turn_cost("claude-opus-5-6", {"cache_read_input_tokens": 1_000_000}), 10), 0.2)
+check("opus 5.6 input + output", round(sl.turn_cost(
+    "claude-opus-5-6", {"input_tokens": 1_000_000, "output_tokens": 1_000_000}), 10), 24.0)
 check("unknown model", sl.turn_cost("claude-mystery-9", USAGE), None)
 check("model id absent", sl.turn_cost(None, USAGE), None)
 check("usage not a dict", sl.turn_cost("claude-opus-5", "nope"), None)
@@ -108,7 +112,7 @@ FULL = {
     "cwd": os.path.join(home, "dev/claude-settings"),
     "model": {"id": "claude-opus-5", "display_name": "Opus 5"},
     "context_window": {"total_input_tokens": 55_600, "context_window_size": 1_000_000,
-                       "used_percentage": 6, "current_usage": USAGE},
+                       "used_percentage": 14, "current_usage": USAGE},
     "rate_limits": {"five_hour": {"used_percentage": 17, "resets_at": now + 8040},
                     "seven_day": {"used_percentage": 6}},
     "cost": {"total_cost_usd": 1.3455705},
@@ -121,7 +125,10 @@ def render(payload):
     return plain(out.rstrip("\n"))
 
 
-show("full payload", render(FULL))
+full = render(FULL)
+show("full payload", full)
+check("context shown against the compact window", "ctx 55.6k 14% to compact" in full, True)
+check("full window size not shown", "/1M" in full, False)
 
 no_limits = {k: v for k, v in FULL.items() if k != "rate_limits"}
 show("no rate_limits", render(no_limits))
@@ -137,7 +144,9 @@ null_cost = json.loads(json.dumps(FULL))
 null_cost["cost"]["total_cost_usd"] = None
 show("null total_cost_usd", render(null_cost))
 
-show("empty payload", render({}))
+empty = render({})
+show("empty payload", empty)
+check("no label without a percentage", "ctx ? ?%" in empty and "to compact" not in empty, True)
 
 section("malformed payloads degrade instead of crashing")
 for label, ctx in [

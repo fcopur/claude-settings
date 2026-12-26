@@ -78,7 +78,7 @@ Never touched at all: `settings.local.json`, project-level `.claude/settings.jso
 ## Status line
 
 ```text
-~/dev/claude-settings (main)  Opus 5  ctx 100.3k/1M 10%  5h 17% ·2h14m  7d 6%  $1.35 ·5.4c/turn
+~/dev/claude-settings (main)  Opus 5  ctx 100.3k 25% to compact  5h 17% ·2h14m  7d 6%  $1.35 ·5.4c/turn
 ```
 
 Working directory (with `~` collapsed), git branch, model, context usage, both
@@ -99,6 +99,12 @@ while time remains.
 Context usage is `total_input_tokens` — *not* input plus output, which would
 double-count, since output tokens are folded into the next request's input.
 
+`25% to compact` means the context has filled 25% of the auto-compact window —
+at 100% it is full, and compaction runs a little before that. That window is
+400K by default on current 1M-context models, so the 1M figure is left out: the
+percentage isn't measured against it. With auto-compact off, or on Claude Code
+before 2.1.336, the percentage is of the model's full context window instead.
+
 ### Cost
 
 Two different numbers, because "what does this cost" has two readings:
@@ -113,7 +119,8 @@ Two different numbers, because "what does this cost" has two readings:
   than guessing.
 
 The per-turn number lands well below `context × headline rate` because a warm
-session is mostly cache reads, which bill at ~0.1× the input rate. Cache writes
+session is mostly cache reads, which bill at 0.1× the input rate (0.05× on Opus
+5.6, set in `CACHE_READ_RATE_OVERRIDES`). Cache writes
 bill at 2× on the 1-hour TTL that Claude Code sessions use (the 5-minute TTL
 would be 1.25× — `CACHE_WRITE_RATE` picks which).
 
